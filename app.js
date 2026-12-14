@@ -1,5 +1,5 @@
 import express from 'express';
-import cookieParser from "cookie-parser";
+import cookieParser from "cookie-parser";// Without it, Express does not parse request cookies into an object by default
 import AuthRoutes from "./src/Routes/auth.routes.js"
 import workspaceRoutes from "./src/Routes/workSpace.routes.js";
 import channelRoutes from "./src/Routes/channel.routes.js"
@@ -22,7 +22,7 @@ app.use('/api/v1/workspaces', workspaceRoutes)
 app.use('/api/v1/workspaces/:workspaceId/channels', channelRoutes)  
 app.use('/api/v1/channels/:channelId/messages', messageRoutes)
 app.get('/',(req,res)=>{
-    res.send("hello world ")
+    res.send("Hello from updated ChatHub! ")
 })
 
 

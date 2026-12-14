@@ -1,0 +1,8 @@
+node_modules
+.git
+.env
+.env.*
+coverage
+presence-test.mjs 
+socket-presence-check.mjs
+register-test.json

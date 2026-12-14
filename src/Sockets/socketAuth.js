@@ -17,7 +17,8 @@ export const socketAuthMiddleware=async(socket,next)=>{
         }
         const cookies=parseCookies(cookieHeader);
         const token=cookies.token;
-        console.log('token',token)
+      
+        
         if(!token){
             throw new Error('No token provided');
         }

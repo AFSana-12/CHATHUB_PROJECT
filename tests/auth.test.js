@@ -132,10 +132,18 @@ describe('GET /logout and protected route', () => {
 
   it('allows /profile after login', async () => {
     const agent = request.agent(app);
-    await agent.post('/api/v1/auth/login').send({
+    
+    // 1. Save the result of the login request
+    const loginRes = await agent.post('/api/v1/auth/login').send({
       email: user.email,
       password: user.password,
     });
+
+    console.log('=== DEBUG LOGIN ===');
+    console.log('Status:', loginRes.statusCode);
+    console.log('Body:', loginRes.body);
+
+    // 2. Now test the profile
     const res = await agent.get('/api/v1/auth/profile');
     expect(res.statusCode).toBe(200);
     expect(res.body.user.email).toBe(user.email);

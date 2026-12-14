@@ -8,7 +8,7 @@ const channelSchema = new mongoose.Schema({
   },
   workspace: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Workspace',
+    ref: 'WorkSpace',
     required: true
   },
   createdBy: {

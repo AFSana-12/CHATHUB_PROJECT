@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import app from '../app.js';
 import User from '../src/models/User.model.js';
-import message from "../src/models/message.model.js";
-import workspace from "../src/models/workspace.model.js";
+import Message from "../src/models/message.model.js";
+import Workspace from "../src/models/workspace.model.js";
 
 const clearDB = async () => {
   for (const name in mongoose.connection.collections) {
@@ -89,7 +89,22 @@ describe('RBAC: add member', () => {
     expect(res.statusCode).toBe(200);
   });
 });
+describe('RBAC: admin role restriction', () => {
+  it('only owner can assign admin role', async () => {
+    const res = await admin.agent // admin yahan try kar raha hai
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .send({ userId: member.id, role: 'admin' });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.message).toContain('Only the owner'); // ya jo bhi message ho
+  });
 
+  it('member gets 403 for any add', async () => {
+    const res = await member.agent
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .send({ userId: outsider.id, role: 'member' });
+    expect(res.statusCode).toBe(403);
+  });
+});
 describe('RBAC: create channel', () => {
   it('member gets 403', async () => {
     const res = await member.agent
@@ -118,7 +133,7 @@ describe('Message pagination', () => {
         createdAt: new Date(Date.now() + i * 1000),
       });
     }
-    await message.insertMany(docs);
+    await Message.insertMany(docs);
   });
 
   it('returns first page of 10 with a cursor', async () => {
@@ -148,6 +163,30 @@ describe('Message pagination', () => {
     } while (cursor && pages < 10); // safety against an infinite loop
 
     expect(seen.size).toBe(25);
+  });
+});
+describe('Message pagination edge cases', () => {
+  it('invalid cursor returns 400', async () => {
+    const res = await owner.agent
+      .get(`/api/v1/channels/${channelId}/messages?cursor=invalidid`);
+    expect(res.statusCode).toBe(400); // Tum controller mein null check lagao
+  });
+
+  it('last page has hasMore false', async () => {
+    // 25 messages, limit 20 → page 3 mein 5 messages, hasMore false
+    let cursor = null;
+    let pages = 0;
+     let lastRes;
+    do {
+      const url = `/api/v1/channels/${channelId}/messages?limit=20` +
+        (cursor ? `&cursor=${cursor}` : '');
+      const res = await owner.agent.get(url);
+       lastRes = res; 
+      cursor = res.body.hasMore ? res.body.nextCursor : null;
+      pages++;
+    } while (cursor && pages < 5);
+    // Last response should have hasMore false (verify manually if needed)
+    expect(lastRes.body.hasMore).toBe(false);
   });
 });
 
