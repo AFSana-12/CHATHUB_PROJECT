@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'crypto';
 import redis from '../../Config/redis.js';
 
@@ -5,63 +6,101 @@ const OTP_TTL_SECONDS = 5 * 60; // 5 minutes
 const MAX_ATTEMPTS = 3;
 
 const otpKey = (email) => `otp:reset:${email.toLowerCase()}`;
-const attemptsKey = (email) => `otp:attempts:${email.toLowerCase()}`;
+
 
 // Helper to hash the OTP
-const hashOTP = (otp) => {
-  return crypto.createHash('sha256').update(otp).digest('hex');
-};
+const hmacSecret = process.env.OTP_HMAC_SECRET;
 
-// Generate a 6-digit OTP and save its hash to Redis
-export async function generateAndSaveOTP(email) {
-  // 100000 to 999999 (6 digits)
-  const otp = crypto.randomInt(100000, 1000000).toString();
-  const hashedOTP = hashOTP(otp);
-
-  // Save the hash with a 5-minute TTL
-  await redis.set(otpKey(email), hashedOTP, 'EX', OTP_TTL_SECONDS);
-  
-  // Reset the failed attempts counter
-  await redis.del(attemptsKey(email));
-
-  // Return the RAW OTP so the controller can email it to the user
-  return otp;
+// We generated 32 random bytes and saved them as 64 hexadecimal characters.
+if (!hmacSecret || !/^[0-9a-fA-F]{64}$/.test(hmacSecret)) {
+  throw new Error('OTP_HMAC_SECRET must be 64 hexadecimal characters');
 }
 
+const hashOTP = (otp) => {
+  return crypto
+    .createHmac('sha256', Buffer.from(hmacSecret, 'hex'))
+    .update(otp)
+    .digest('hex');
+};
+
+const generateScript = `
+  redis.call('DEL', KEYS[1])
+  redis.call('HSET', KEYS[1],
+    'verifier', ARGV[1],
+    'attempts', '0',
+    'requestId', ARGV[3])
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+  return 1
+`;
+const verifyScript = `
+  local keyType = redis.call('TYPE', KEYS[1]).ok
+
+  -- Missing record or old string-format record
+  if keyType ~= 'hash' then
+    return 0
+  end
+
+  local storedVerifier = redis.call('HGET', KEYS[1], 'verifier')
+
+  if not storedVerifier then
+    return 0
+  end
+
+  -- Correct OTP: consume the record
+  if storedVerifier == ARGV[1] then
+    redis.call('DEL', KEYS[1])
+    return 1
+  end
+
+  -- Wrong OTP: count the failure
+  local attempts = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
+
+  if attempts >= tonumber(ARGV[2]) then
+    redis.call('DEL', KEYS[1])
+    return -1
+  end
+
+  return 0
+`;
+
+// Generate a 6-digit OTP and save its verifier to Redis
+
+export async function generateAndSaveOTP(email) {
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const verifier = hashOTP(otp);
+  const requestId = crypto.randomUUID();
+
+  await redis.eval(
+    generateScript,
+    1,
+    otpKey(email),
+    verifier,
+    OTP_TTL_SECONDS,
+    requestId
+  );
+
+  // The controller needs the raw OTP for the email, and the ID for the job.
+  return { otp, requestId };
+}
 // Verify the OTP
 export async function verifyOTP(email, inputOTP) {
-  const key = otpKey(email);
-  const attKey = attemptsKey(email);
+  const inputVerifier = hashOTP(inputOTP);
 
-  const storedHash = await redis.get(key);
-  
-  // 1. Is there an OTP? (It might have expired)
-  if (!storedHash) {
-    return { valid: false, reason: 'expired' };
+  const result = await redis.eval(
+    verifyScript,
+    1,
+    otpKey(email),
+    inputVerifier,
+    MAX_ATTEMPTS
+  );
+
+  if (result === 1) {
+    return { valid: true };
   }
 
-  // 2. Check failed attempts (prevent brute-force)
-  const attempts = Number(await redis.get(attKey) || 0);
-  if (attempts >= MAX_ATTEMPTS) {
-    await redis.del(key); // Destroy OTP so they must request a new one
+  if (result === -1) {
     return { valid: false, reason: 'too_many_attempts' };
   }
 
-  // 3. Compare the hash of the input with the stored hash
-  const inputHash = hashOTP(inputOTP);
-  
-  if (inputHash !== storedHash) {
-    // Wrong OTP: increment attempts and set/refresh TTL
-    const newAttempts = await redis.incr(attKey);
-    if (newAttempts === 1) {
-      await redis.expire(attKey, OTP_TTL_SECONDS);
-    }
-    return { valid: false, reason: 'invalid' };
-  }
-
-  // 4. Success! Delete OTP and attempts (Single use)
-  await redis.del(key);
-  await redis.del(attKey);
-  
-  return { valid: true };
+  return { valid: false, reason: 'invalid' };
 }

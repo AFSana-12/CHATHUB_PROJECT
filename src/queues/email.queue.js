@@ -1,3 +1,4 @@
+import {encryptOTP} from '../Services/otpEncription.service.js';
 import { Queue } from "bullmq";
 import Redis from 'ioredis';
 let emailQueue;
@@ -43,14 +44,20 @@ export async function queueWelcomeEmail({ userId, email, userName }) {
   }
 }
 
-
-export async function queuePasswordResetEmail({ userId, email, userName, otp }) {
+export async function queuePasswordResetEmail({
+  userId,
+  email,
+  userName,
+  otp,
+}) {
   if (process.env.NODE_ENV === 'test') return false;
 
   try {
+    const encryptedOtp = encryptOTP(otp);
+
     return await getEmailQueue().add(
       'otp-email',
-      { userId, email, userName, otp },
+      { userId, email, userName, encryptedOtp },
       {
         attempts: 3,
         backoff: { type: 'exponential', delay: 2000 },

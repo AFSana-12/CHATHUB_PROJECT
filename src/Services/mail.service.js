@@ -25,7 +25,7 @@ export async function sendOtpEmail({ email, userName, otp }) {
     from: process.env.SMTP_USER,
     to: email,
     subject: 'ChatHub Password Reset Code',
-    text: `Hi ${userName},\n\nYour password reset code is: ${otp}\n\nThis code will expire in 5 minutes.\n\nIf you did not request this, please ignore this email.`,
+    text: `Hi ${userName},\n\nYour password reset code is: ${otp}\n\nThis code expires 5 minutes after it was requested. Only the most recent code works.\n\nIf you did not request this, please ignore this email.`,
   });
 
   return info;
