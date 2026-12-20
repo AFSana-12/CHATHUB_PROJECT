@@ -2,7 +2,7 @@ import express from "express";
 import { registerUser, generateToken, loginUser, LogOutUser, forgotPassword, resetPassword } from "../Controller/auth.controller.js";
 import { protect } from "../Middlewares/auth.Middleware.js";
 import passport from "../../Config/passport.js";
-import { loginRateLimiter, rateLimit } from "../Middlewares/rateLimit.middleware.js";
+import { loginRateLimiter, rateLimit ,accountRateLimit} from "../Middlewares/rateLimit.middleware.js";
 
 const router = express.Router();
 
@@ -10,22 +10,37 @@ const router = express.Router();
 const forgotPasswordLimiter = rateLimit({
   keyPrefix: 'forgot-password',
   limit: 3,
-  windowSeconds: 15 * 60, // 15 minutes
+  windowSeconds: 15 * 60,
+  failClosed: true,
+});
+
+const forgotPasswordAccountLimiter = accountRateLimit({
+  keyPrefix: 'forgot-password',
+  limit: 3,
+  windowSeconds: 15 * 60,
 });
 
 const resetPasswordLimiter = rateLimit({
   keyPrefix: 'reset-password',
   limit: 5,
   windowSeconds: 15 * 60,
+  failClosed: true,
 });
+
+const resetPasswordAccountLimiter = accountRateLimit({
+  keyPrefix: 'reset-password',
+  limit: 5,
+  windowSeconds: 15 * 60,
+});
+
 
 // 2. THEN, define your routes using the limiters
 router.post("/register", registerUser);
 router.post("/login", loginRateLimiter, loginUser);
 
 // Notice we use `forgotPasswordLimiter` here, NOT `rateLimit`
-router.post("/forgot-password", forgotPasswordLimiter, forgotPassword);
-router.post("/reset-password", resetPasswordLimiter, resetPassword);
+router.post("/forgot-password", forgotPasswordLimiter, forgotPasswordAccountLimiter, forgotPassword);
+router.post("/reset-password", resetPasswordLimiter, resetPasswordAccountLimiter, resetPassword);
 
 router.get("/logout", LogOutUser);
 
