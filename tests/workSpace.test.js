@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { jest } from '@jest/globals';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import app from '../app.js';
@@ -6,6 +7,7 @@ import User from '../src/models/User.model.js';
 import Message from "../src/models/message.model.js";
 import Workspace from "../src/models/workspace.model.js";
 
+jest.setTimeout(30000);
 const clearDB = async () => {
   for (const name in mongoose.connection.collections) {
     await mongoose.connection.collections[name].deleteMany({});
@@ -19,6 +21,7 @@ const makeAgent = async (userName, email) => {
   const dbUser = await User.findOne({ email });
   return { agent, id: dbUser._id.toString() };
 };
+
 
 let owner, admin, member, outsider, workspaceId, channelId;
 

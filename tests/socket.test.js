@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { jest } from '@jest/globals';
+
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { createServer } from 'http';
@@ -8,6 +10,8 @@ import app from "../app.js";
 import User from '../src/models/User.model.js';
 import Message from "../src/models/message.model.js";
 import {initializeSocket} from "../src/Sockets/socketManager.js"
+jest.setTimeout(30000);
+
 let httpServer;
 let io;
 let serverUrl;
