@@ -1,5 +1,6 @@
 import User from "../models/User.model.js";
 import jwt from "jsonwebtoken";
+import { normalizeEmail } from '../Services/emailNormalization.service.js';
 // import bcrypt from "bcryptjs" 
 import {queueWelcomeEmail} from "../queues/email.queue.js"
 import {generateAndSaveOTP,verifyOTP} from '../Services/otp.service.js';
@@ -36,19 +37,30 @@ const sendTokenResponse=(user,status,res)=>{
     
     
 export const registerUser=async(req,res)=>{
- const {userName,email,password}=req.body;
- if(!userName || !email || !password){
-     return res.status(400).json({success:false,message:"Please provide all required fields"})
- }
+ const userName = typeof req.body?.userName === 'string' ? req.body.userName.trim() : '';
+const email = normalizeEmail(req.body?.email);
+const { password } = req.body ?? {};
+if (!userName || !email || typeof password !== 'string') {
+    return res.status(400).json({success:false,message:"Please provide all required fields"})
+}
  const existUser=await User.findOne({email})
  if(existUser){
      return res.status(400).json({success:false,message:"User already exists"})
  }
- const user=await User.create({
-     userName,
-     email,
-     password
- })
+ let user;
+try {
+  user = await User.create({
+    userName,
+    email,
+    password
+  });
+} catch (error) {
+  if (error && error.code === 11000) {
+    return res.status(409).json({success:false,message:"User already exists"});
+  }
+  throw error;
+}
+ 
    await queueWelcomeEmail({
     userId: user._id,
     email: user.email,
@@ -58,10 +70,12 @@ export const registerUser=async(req,res)=>{
 }
 
 export const loginUser=async(req,res)=>{
-    const {email,password}=req.body;
-    if(!email || !password){
-        return res.status(400).json({success:false,message:"Please provide email and password"})
-    }
+    const email = normalizeEmail(req.body?.email);
+const { password } = req.body ?? {};
+if (!email || typeof password !== 'string') {
+    return res.status(400).json({ success: false, message: 'Please provide email and password' });
+}
+   
     const user=await User.findOne({email}).select("+password");
     if(!user){
         return res.status(401).json({success:false,message:"Invalid credentials"})
@@ -85,12 +99,11 @@ export const LogOutUser=async(req,res)=>{
 
 export const forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
+    const email = normalizeEmail(req.body?.email);
 
-    // 1. Validation
-    if (!email) {
-      return res.status(400).json({ success: false, message: 'Email is required' });
-    }
+if (!email) {
+  return res.status(400).json({ success: false, message: 'A valid email is required' });
+}
 
     const user = await User.findOne({ email });
 
@@ -98,7 +111,7 @@ export const forgotPassword = async (req, res) => {
     // so attackers cannot guess which emails exist.
     const genericResponse = { 
       success: true, 
-      message: 'If that email exists, a reset code has been sent.' 
+      message: 'If an account exists, reset instructions may be sent.' 
     };
 
     if (!user) {
@@ -106,15 +119,18 @@ export const forgotPassword = async (req, res) => {
     }
 
     // 2. Generate the OTP and save hash to Redis
-    const otp = await generateAndSaveOTP(email);
+  const { otp } = await generateAndSaveOTP(email);
 
     // 3. Queue the email
-    await queuePasswordResetEmail({
+    const queueResult = await queuePasswordResetEmail({
       userId: user._id,
       email: user.email,
       userName: user.userName,
       otp: otp
     });
+    if (queueResult === false) {
+  console.error('Password reset email was not confirmed as queued.');
+}
 
     // 4. Respond
     res.status(200).json(genericResponse);
@@ -127,16 +143,27 @@ export const forgotPassword = async (req, res) => {
 
 export const resetPassword = async (req, res) => {
   try {
-    const { email, otp, newPassword } = req.body;
+    const email = normalizeEmail(req.body?.email);
+const { otp, newPassword } = req.body ?? {};
 
     // 1. Validate inputs
-    if (!email || !otp || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Email, OTP, and new password are required' });
-    }
+   if (!email || typeof otp !== 'string' || typeof newPassword !== 'string') {
+  return res.status(400).json({
+    success: false,
+    message: 'A valid email, OTP, and new password are required',
+  });
+}
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
-    }
+if (!/^\d{6}$/.test(otp)) {
+  return res.status(400).json({ success: false, message: 'Invalid OTP format' });
+}
+
+if (newPassword.length < 6) {
+  return res.status(400).json({
+    success: false,
+    message: 'Password must be at least 6 characters',
+  });
+}
 
     // 2. Verify OTP via Redis
     const otpCheck = await verifyOTP(email, otp);
