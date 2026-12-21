@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { Worker } from 'bullmq';
 import {decryptOTP} from '../Services/otpEncription.service.js';
 import Redis from 'ioredis';
+import {createEmailProcessor} from '../Workers/email.processor.js'
 import { sendWelcomeEmail,sendOtpEmail } from '../Services/mail.service.js';
 
 const redisUrl = process.env.REDIS_URL || 'redis://redis:6379';
